@@ -1,0 +1,2084 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Canvas Pad 3520 — Precision Detail-Preserving Batch Scaler</title>
+  <style>
+    /* =========================================================================
+       DESIGN TOKENS & RESET (Zero External Dependencies)
+       ========================================================================= */
+    :root {
+      --bg-app: #0f1115;
+      --bg-panel: #161920;
+      --bg-surface: #1d212b;
+      --bg-surface-hover: #252a36;
+      --bg-input: #111319;
+      --border: #2a303e;
+      --border-strong: #3a4254;
+      --text-primary: #eef1f6;
+      --text-secondary: #9aa3b5;
+      --text-muted: #677085;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --accent-soft: rgba(59, 130, 246, 0.14);
+      --cyan: #22d3ee;
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.15);
+      --green: #10b981;
+      --green-soft: rgba(16, 185, 129, 0.15);
+      --red: #ef4444;
+      --red-soft: rgba(239, 68, 68, 0.15);
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --radius-lg: 14px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.45);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      height: 100%;
+      background-color: var(--bg-app);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    /* =========================================================================
+       LAYOUT STRUCTURE
+       ========================================================================= */
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding: 12px 20px;
+      background: var(--bg-panel);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 30;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #3b82f6, #06b6d4);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-mono);
+      font-weight: 700;
+      font-size: 13px;
+      color: #fff;
+      box-shadow: 0 2px 10px rgba(59, 130, 246, 0.35);
+      flex-shrink: 0;
+    }
+
+    .brand-title {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .brand-sub {
+      font-size: 12px;
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+    }
+
+    .spec-pills {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+
+    .pill strong {
+      color: var(--text-primary);
+      font-weight: 600;
+    }
+
+    .swatch {
+      width: 10px;
+      height: 10px;
+      border-radius: 2px;
+      background: #808080;
+      border: 1px solid rgba(255,255,255,0.25);
+      display: inline-block;
+    }
+
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(0, 1.25fr) minmax(340px, 460px);
+      flex: 1;
+      min-height: calc(100vh - 59px);
+    }
+
+    @media (max-width: 980px) {
+      .workspace {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    /* =========================================================================
+       LEFT PANEL: LIVE STUDIO PREVIEW
+       ========================================================================= */
+    .preview-pane {
+      display: flex;
+      flex-direction: column;
+      background: radial-gradient(circle at 50% 40%, #171b24 0%, #0d0f14 100%);
+      border-right: 1px solid var(--border);
+      position: relative;
+      min-height: 520px;
+    }
+
+    @media (max-width: 980px) {
+      .preview-pane {
+        border-right: none;
+        border-bottom: 1px solid var(--border);
+        min-height: 480px;
+      }
+    }
+
+    .preview-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 10px 16px;
+      background: rgba(22, 25, 32, 0.85);
+      border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(8px);
+    }
+
+    .toolbar-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .toggle-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 11px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-secondary);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .toggle-btn:hover {
+      background: var(--bg-surface-hover);
+      color: var(--text-primary);
+    }
+
+    .toggle-btn.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: #93c5fd;
+    }
+
+    .preview-stage {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      position: relative;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    .canvas-frame {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: var(--shadow-lg), 0 0 0 1px rgba(255, 255, 255, 0.08);
+      border-radius: 4px;
+      overflow: hidden;
+      background: #808080;
+    }
+
+    #previewCanvas {
+      display: block;
+      max-width: 100%;
+      max-height: 100%;
+    }
+
+    .preview-stage.loupe-active .canvas-frame {
+      cursor: grab;
+    }
+
+    .preview-stage.loupe-active .canvas-frame:active {
+      cursor: grabbing;
+    }
+
+    .empty-preview-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+      pointer-events: none;
+    }
+
+    .empty-badge {
+      background: rgba(15, 17, 21, 0.82);
+      border: 1px solid var(--border-strong);
+      padding: 16px 22px;
+      border-radius: var(--radius-md);
+      backdrop-filter: blur(6px);
+      max-width: 320px;
+    }
+
+    .empty-badge h3 {
+      font-size: 14px;
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+
+    .empty-badge p {
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    .inspector-bar {
+      padding: 12px 16px;
+      background: var(--bg-panel);
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .inspector-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--text-secondary);
+    }
+
+    .inspector-row strong {
+      color: var(--text-primary);
+    }
+
+    .step-chain {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--cyan);
+      background: rgba(34, 211, 238, 0.08);
+      border: 1px solid rgba(34, 211, 238, 0.2);
+      padding: 6px 10px;
+      border-radius: var(--radius-sm);
+      overflow-x: auto;
+      white-space: nowrap;
+    }
+
+    /* =========================================================================
+       RIGHT PANEL: CONTROLS & BATCH QUEUE
+       ========================================================================= */
+    .sidebar {
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-panel);
+      overflow-y: auto;
+    }
+
+    .section {
+      padding: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .section-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+
+    .section-title {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-secondary);
+    }
+
+    /* Dropzone */
+    .dropzone {
+      border: 2px dashed var(--border-strong);
+      border-radius: var(--radius-md);
+      background: var(--bg-input);
+      padding: 20px 16px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+
+    .dropzone:hover, .dropzone.drag-over {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .dropzone-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text-primary);
+      margin-bottom: 4px;
+    }
+
+    .dropzone-sub {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    /* Queue List */
+    .queue-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 280px;
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+
+    .queue-empty {
+      text-align: center;
+      padding: 18px;
+      font-size: 12px;
+      color: var(--text-muted);
+      background: var(--bg-input);
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+    }
+
+    .queue-item {
+      display: grid;
+      grid-template-columns: 44px minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .queue-item:hover {
+      background: var(--bg-surface-hover);
+    }
+
+    .queue-item.selected {
+      border-color: var(--accent);
+      background: rgba(59, 130, 246, 0.1);
+    }
+
+    .queue-thumb {
+      width: 44px;
+      height: 44px;
+      border-radius: 4px;
+      object-fit: cover;
+      background: #808080;
+      border: 1px solid var(--border-strong);
+    }
+
+    .queue-meta {
+      min-width: 0;
+    }
+
+    .queue-name {
+      font-size: 12.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .queue-dims {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+      margin-top: 2px;
+    }
+
+    .badge-row {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      margin-top: 3px;
+      flex-wrap: wrap;
+    }
+
+    .badge {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 4px;
+      text-transform: uppercase;
+    }
+
+    .badge-ready { background: var(--bg-input); color: var(--text-secondary); border: 1px solid var(--border); }
+    .badge-working { background: var(--accent-soft); color: #93c5fd; }
+    .badge-done { background: var(--green-soft); color: #34d399; }
+    .badge-error { background: var(--red-soft); color: #f87171; }
+    .badge-clip { background: var(--amber-soft); color: #fbbf24; }
+
+    .queue-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .icon-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg-input);
+      color: var(--text-secondary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      font-size: 13px;
+      transition: all 0.15s ease;
+    }
+
+    .icon-btn:hover {
+      color: var(--text-primary);
+      border-color: var(--border-strong);
+      background: var(--bg-surface-hover);
+    }
+
+    .icon-btn.danger:hover {
+      color: #f87171;
+      border-color: var(--red);
+      background: var(--red-soft);
+    }
+
+    /* Controls & Sliders */
+    .control-group {
+      margin-bottom: 14px;
+    }
+
+    .control-group:last-child {
+      margin-bottom: 0;
+    }
+
+    .control-label {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12.5px;
+      margin-bottom: 6px;
+    }
+
+    .control-val {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--cyan);
+      font-weight: 600;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .control-hint {
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-top: 3px;
+    }
+
+    /* Collapsible Advanced Calibration */
+    details.calibration {
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+    }
+
+    details.calibration summary {
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    details.calibration summary::after {
+      content: "+";
+      font-family: var(--font-mono);
+      font-size: 14px;
+    }
+
+    details.calibration[open] summary::after {
+      content: "−";
+    }
+
+    .cal-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .cal-field label {
+      display: block;
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+      font-family: var(--font-mono);
+    }
+
+    .cal-field input[type="number"],
+    .cal-field input[type="text"],
+    .cal-field select {
+      width: 100%;
+      padding: 6px 8px;
+      border-radius: 5px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+      font-size: 12px;
+    }
+
+    .cal-math {
+      margin-top: 10px;
+      padding: 8px;
+      border-radius: 5px;
+      background: var(--bg-surface);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+      line-height: 1.5;
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 10px 14px;
+      border-radius: var(--radius-sm);
+      border: 1px solid transparent;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      width: 100%;
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+      box-shadow: 0 2px 10px rgba(59, 130, 246, 0.3);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+    }
+
+    .btn-secondary {
+      background: var(--bg-surface);
+      border-color: var(--border-strong);
+      color: var(--text-primary);
+    }
+
+    .btn-secondary:hover:not(:disabled) {
+      background: var(--bg-surface-hover);
+    }
+
+    .btn-danger {
+      background: var(--red-soft);
+      border-color: var(--red);
+      color: #fca5a5;
+    }
+
+    .btn-sm {
+      padding: 5px 10px;
+      font-size: 11.5px;
+      width: auto;
+    }
+
+    .action-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .tooltip-note {
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-top: 8px;
+      line-height: 1.4;
+    }
+
+    /* Progress Box */
+    .progress-box {
+      display: none;
+      margin-top: 12px;
+      padding: 12px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-input);
+      border: 1px solid var(--border-strong);
+    }
+
+    .progress-box.visible {
+      display: block;
+    }
+
+    .progress-header {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+      margin-bottom: 6px;
+    }
+
+    .progress-track {
+      height: 7px;
+      background: var(--bg-surface);
+      border-radius: 999px;
+      overflow: hidden;
+      margin-bottom: 8px;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--accent), var(--cyan));
+      transition: width 0.12s linear;
+    }
+
+    .progress-status {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-bottom: 8px;
+    }
+
+    /* Toast */
+    .toast-container {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 100;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .toast {
+      background: #1e2430;
+      border: 1px solid var(--border-strong);
+      color: var(--text-primary);
+      padding: 10px 16px;
+      border-radius: var(--radius-md);
+      font-size: 12.5px;
+      box-shadow: var(--shadow-lg);
+      animation: toastIn 0.2s ease;
+    }
+
+    @keyframes toastIn {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- TOP HEADER -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon">3520</div>
+        <div>
+          <div class="brand-title">Canvas Pad 3520</div>
+          <div class="brand-sub">Detail-Preserving Multi-Step Scaler &amp; Lossless Batch Padder</div>
+        </div>
+      </div>
+      <div class="spec-pills">
+        <span class="pill">Canvas: <strong id="pillCanvas">3520×4800</strong></span>
+        <span class="pill">Rows: <strong id="pillRows">666–2647 (1982px)</strong></span>
+        <span class="pill"><span class="swatch" id="pillSwatch"></span> <strong id="pillBg">#808080</strong></span>
+      </div>
+    </header>
+
+    <!-- MAIN WORKSPACE -->
+    <main class="workspace">
+      <!-- LEFT: LIVE PREVIEW & INSPECTOR -->
+      <section class="preview-pane">
+        <div class="preview-toolbar">
+          <div class="toolbar-group">
+            <button id="btnToggleGuides" class="toggle-btn active" type="button">
+              <span>⊞</span> Alignment Guides
+            </button>
+            <button id="btnToggleLoupe" class="toggle-btn" type="button">
+              <span>🔍</span> 1:1 Detail Inspect
+            </button>
+          </div>
+          <div class="toolbar-group">
+            <span id="previewModeLabel" class="pill">Fit Preview (3520:4800)</span>
+          </div>
+        </div>
+
+        <div id="previewStage" class="preview-stage">
+          <div id="canvasFrame" class="canvas-frame">
+            <canvas id="previewCanvas"></canvas>
+            <div id="emptyPreviewOverlay" class="empty-preview-overlay">
+              <div class="empty-badge">
+                <h3>3520 × 4800 Grey Canvas Ready</h3>
+                <p>Drop one or more images on the right to preview exact row 666–2647 alignment and multi-step scaling.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="inspector-bar">
+          <div class="inspector-row">
+            <span id="inspectorSummary">No image selected</span>
+            <span id="inspectorPlacement">y = 665..2646 (1982px) | center x = 1760</span>
+          </div>
+          <div id="stepChainBox" class="step-chain">
+            Step Chain: Waiting for image...
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT: CONTROLS & BATCH QUEUE -->
+      <aside class="sidebar">
+        <!-- 1. INPUT DROPZONE -->
+        <div class="section">
+          <div class="section-header">
+            <span class="section-title">1. Input Images</span>
+            <button id="btnClearQueue" class="btn btn-secondary btn-sm" type="button" disabled>Clear All</button>
+          </div>
+          <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Upload images">
+            <div class="dropzone-title">Drop images here or click to browse</div>
+            <div class="dropzone-sub">PNG, JPEG, WebP, GIF, BMP, AVIF • Batch supported</div>
+            <input id="fileInput" type="file" accept="image/*" multiple hidden />
+          </div>
+        </div>
+
+        <!-- 2. BATCH QUEUE -->
+        <div class="section">
+          <div class="section-header">
+            <span class="section-title">2. Batch Queue (<span id="queueCount">0</span>)</span>
+            <span id="queueStats" style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);">0 ready</span>
+          </div>
+          <div id="queueList" class="queue-list">
+            <div class="queue-empty">Queue is empty. Add images above to begin.</div>
+          </div>
+        </div>
+
+        <!-- 3. DETAIL-PRESERVING SCALING ENGINE -->
+        <div class="section">
+          <div class="section-header">
+            <span class="section-title">3. Detail-Preserving Engine</span>
+          </div>
+
+          <div class="control-group">
+            <div class="control-label">
+              <span>Upscale Step Factor</span>
+              <span id="valStepFactor" class="control-val">1.15× (+15%/step)</span>
+            </div>
+            <input id="sliderStepFactor" type="range" min="1.05" max="1.50" step="0.01" value="1.15" />
+            <div class="control-hint">Progressive stair interpolation on hidden canvases. Smaller steps = smoother detail.</div>
+          </div>
+
+          <div class="control-group">
+            <div class="control-label">
+              <span>Detail Sharpening (Unsharp Mask)</span>
+              <span id="valSharpen" class="control-val">20%</span>
+            </div>
+            <input id="sliderSharpen" type="range" min="0" max="100" step="1" value="20" />
+            <div class="control-hint">Luminance-preserving 3×3 Gaussian edge enhancement applied before compositing.</div>
+          </div>
+
+          <div class="control-group">
+            <div class="control-label">
+              <span>Noise Threshold</span>
+              <span id="valThreshold" class="control-val">4</span>
+            </div>
+            <input id="sliderThreshold" type="range" min="0" max="20" step="1" value="4" />
+            <div class="control-hint">Minimum luminance delta required to sharpen, preventing background grain boost.</div>
+          </div>
+
+          <!-- COLLAPSIBLE ADVANCED CALIBRATION -->
+          <details class="calibration" style="margin-top:14px;">
+            <summary>Advanced Calibration &amp; Spec Math</summary>
+            <div class="cal-grid">
+              <div class="cal-field">
+                <label for="calCanvasW">Canvas Width (px)</label>
+                <input id="calCanvasW" type="number" min="100" max="12000" value="3520" />
+              </div>
+              <div class="cal-field">
+                <label for="calCanvasH">Canvas Height (px)</label>
+                <input id="calCanvasH" type="number" min="100" max="12000" value="4800" />
+              </div>
+              <div class="cal-field">
+                <label for="calTopRow">Top Row</label>
+                <input id="calTopRow" type="number" min="0" max="11999" value="666" />
+              </div>
+              <div class="cal-field">
+                <label for="calBottomRow">Bottom Row</label>
+                <input id="calBottomRow" type="number" min="1" max="12000" value="2647" />
+              </div>
+              <div class="cal-field">
+                <label for="calIndexing">Row Indexing</label>
+                <select id="calIndexing">
+                  <option value="1" selected>1-based (Row 1 = y:0)</option>
+                  <option value="0">0-based (Row 0 = y:0)</option>
+                </select>
+              </div>
+              <div class="cal-field">
+                <label for="calBgColor">Background Hex</label>
+                <input id="calBgColor" type="text" value="#808080" />
+              </div>
+            </div>
+            <div id="calMathReadout" class="cal-math"></div>
+            <button id="btnResetSpec" class="btn btn-secondary btn-sm" type="button" style="margin-top:10px;width:100%;">
+              Reset to Spec (3520×4800, Rows 666–2647, #808080)
+            </button>
+          </details>
+        </div>
+
+        <!-- 4. EXPORT ACTIONS -->
+        <div class="section" style="border-bottom:none;">
+          <div class="section-header">
+            <span class="section-title">4. Export Lossless PNG / ZIP</span>
+          </div>
+          <div class="action-stack">
+            <button id="btnBatchZip" class="btn btn-primary" type="button" disabled>
+              Process Batch &amp; Download .ZIP
+            </button>
+            <button id="btnDownloadSelected" class="btn btn-secondary" type="button" disabled>
+              Process &amp; Download Selected PNG
+            </button>
+          </div>
+          <div class="tooltip-note" title="PNG files are already losslessly compressed with DEFLATE. Using ZIP STORE mode (method 0) avoids wasted CPU re-compression, making large 3520×4800 batch archives instant and memory-safe.">
+            ⓘ ZIP uses uncompressed <strong>STORE (method 0)</strong> with IEEE 802.3 CRC-32 — PNGs are already losslessly compressed, making archive creation instant and memory-efficient.
+          </div>
+
+          <div id="progressBox" class="progress-box">
+            <div class="progress-header">
+              <span id="progressCount">0 / 0</span>
+              <span id="progressTime">0.0s</span>
+            </div>
+            <div class="progress-track">
+              <div id="progressFill" class="progress-fill"></div>
+            </div>
+            <div id="progressStatus" class="progress-status">Initializing...</div>
+            <button id="btnCancelBatch" class="btn btn-danger btn-sm" type="button" style="width:100%;">
+              Cancel Batch
+            </button>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <div id="toastContainer" class="toast-container"></div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      /* =========================================================================
+         1. APPLICATION STATE & SPECIFICATION
+         ========================================================================= */
+      const DEFAULT_SPEC = {
+        canvasW: 3520,
+        canvasH: 4800,
+        topRow: 666,
+        bottomRow: 2647,
+        oneBased: true,
+        bgColor: '#808080'
+      };
+
+      const state = {
+        spec: { ...DEFAULT_SPEC },
+        settings: {
+          stepFactor: 1.15,
+          sharpen: 20,      // 0..100
+          threshold: 4      // 0..20
+        },
+        queue: [],          // Array of QueueItem
+        selectedId: null,
+        showGuides: true,
+        loupeMode: false,
+        loupePan: { x: 0.5, y: 0.5 }, // normalized 0..1 center of scaled image
+        isDraggingLoupe: false,
+        dragStart: { x: 0, y: 0, panX: 0.5, panY: 0.5 },
+        loupeCache: { key: null, canvas: null },
+        isBatchRunning: false,
+        cancelRequested: false
+      };
+
+      let nextItemId = 1;
+
+      /* =========================================================================
+         2. DOM REFERENCES
+         ========================================================================= */
+      const els = {
+        pillCanvas: document.getElementById('pillCanvas'),
+        pillRows: document.getElementById('pillRows'),
+        pillBg: document.getElementById('pillBg'),
+        pillSwatch: document.getElementById('pillSwatch'),
+        btnToggleGuides: document.getElementById('btnToggleGuides'),
+        btnToggleLoupe: document.getElementById('btnToggleLoupe'),
+        previewModeLabel: document.getElementById('previewModeLabel'),
+        previewStage: document.getElementById('previewStage'),
+        canvasFrame: document.getElementById('canvasFrame'),
+        previewCanvas: document.getElementById('previewCanvas'),
+        emptyPreviewOverlay: document.getElementById('emptyPreviewOverlay'),
+        inspectorSummary: document.getElementById('inspectorSummary'),
+        inspectorPlacement: document.getElementById('inspectorPlacement'),
+        stepChainBox: document.getElementById('stepChainBox'),
+        dropzone: document.getElementById('dropzone'),
+        fileInput: document.getElementById('fileInput'),
+        btnClearQueue: document.getElementById('btnClearQueue'),
+        queueCount: document.getElementById('queueCount'),
+        queueStats: document.getElementById('queueStats'),
+        queueList: document.getElementById('queueList'),
+        sliderStepFactor: document.getElementById('sliderStepFactor'),
+        valStepFactor: document.getElementById('valStepFactor'),
+        sliderSharpen: document.getElementById('sliderSharpen'),
+        valSharpen: document.getElementById('valSharpen'),
+        sliderThreshold: document.getElementById('sliderThreshold'),
+        valThreshold: document.getElementById('valThreshold'),
+        calCanvasW: document.getElementById('calCanvasW'),
+        calCanvasH: document.getElementById('calCanvasH'),
+        calTopRow: document.getElementById('calTopRow'),
+        calBottomRow: document.getElementById('calBottomRow'),
+        calIndexing: document.getElementById('calIndexing'),
+        calBgColor: document.getElementById('calBgColor'),
+        calMathReadout: document.getElementById('calMathReadout'),
+        btnResetSpec: document.getElementById('btnResetSpec'),
+        btnBatchZip: document.getElementById('btnBatchZip'),
+        btnDownloadSelected: document.getElementById('btnDownloadSelected'),
+        progressBox: document.getElementById('progressBox'),
+        progressCount: document.getElementById('progressCount'),
+        progressTime: document.getElementById('progressTime'),
+        progressFill: document.getElementById('progressFill'),
+        progressStatus: document.getElementById('progressStatus'),
+        btnCancelBatch: document.getElementById('btnCancelBatch'),
+        toastContainer: document.getElementById('toastContainer')
+      };
+
+      /* =========================================================================
+         3. UTILITY HELPERS
+         ========================================================================= */
+      function showToast(message, duration = 3200) {
+        const toast = document.createElement('div');
+        toast.className = 'toast';
+        toast.textContent = message;
+        els.toastContainer.appendChild(toast);
+        setTimeout(() => {
+          toast.style.opacity = '0';
+          toast.style.transition = 'opacity 0.2s ease';
+          setTimeout(() => toast.remove(), 220);
+        }, duration);
+      }
+
+      function nextFrame() {
+        return new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+      }
+
+      function getBaseName(filename) {
+        const idx = filename.lastIndexOf('.');
+        return idx > 0 ? filename.slice(0, idx) : filename;
+      }
+
+      function triggerDownload(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+      }
+
+      function releaseCanvas(canvas) {
+        if (canvas) {
+          canvas.width = 0;
+          canvas.height = 0;
+        }
+      }
+
+      /* =========================================================================
+         4. GEOMETRY & PLACEMENT MATH
+         ========================================================================= */
+      function getGeometry() {
+        const { canvasW, canvasH, topRow, bottomRow, oneBased, bgColor } = state.spec;
+        const offset = oneBased ? 1 : 0;
+        const yTop = Math.max(0, topRow - offset);
+        const yBottom = Math.max(yTop, bottomRow - offset);
+        const targetHeight = yBottom - yTop + 1;
+        return {
+          canvasW,
+          canvasH,
+          topRow,
+          bottomRow,
+          oneBased,
+          bgColor,
+          yTop,
+          yBottom,
+          targetHeight
+        };
+      }
+
+      function computePlacement(naturalW, naturalH) {
+        const geo = getGeometry();
+        const targetH = geo.targetHeight;
+        const targetW = Math.max(1, Math.round((naturalW / naturalH) * targetH));
+        const x = Math.round((geo.canvasW - targetW) / 2);
+        const y = geo.yTop;
+        const clippedHorizontally = targetW > geo.canvasW;
+        return { targetW, targetH, x, y, clippedHorizontally };
+      }
+
+      /**
+       * Computes the progressive multi-step scaling dimensions chain.
+       * - Upscaling: steps up by stepFactor (e.g. 1.15x) per hidden canvas.
+       * - Downscaling: steps down by 0.5x per hidden canvas until within 2x of target.
+       */
+      function computeStepChain(srcW, srcH, targetW, targetH, stepFactor) {
+        const steps = [{ w: srcW, h: srcH }];
+        if (srcW === targetW && srcH === targetH) {
+          return steps;
+        }
+
+        let curW = srcW;
+        let curH = srcH;
+
+        if (curH < targetH) {
+          // Progressive upscaling
+          while (curH * stepFactor < targetH) {
+            curH = Math.max(curH + 1, Math.round(curH * stepFactor));
+            curW = Math.max(1, Math.round((srcW / srcH) * curH));
+            steps.push({ w: curW, h: curH });
+          }
+        } else if (curH > targetH) {
+          // Progressive downscaling (0.5x per step to prevent aliasing)
+          while (curH * 0.5 > targetH) {
+            curH = Math.max(targetH, Math.round(curH * 0.5));
+            curW = Math.max(1, Math.round((srcW / srcH) * curH));
+            steps.push({ w: curW, h: curH });
+          }
+        }
+
+        // Final exact target dimensions
+        const last = steps[steps.length - 1];
+        if (last.w !== targetW || last.h !== targetH) {
+          steps.push({ w: targetW, h: targetH });
+        }
+        return steps;
+      }
+
+      function formatStepChain(steps) {
+        const count = Math.max(1, steps.length - 1);
+        if (steps.length <= 6) {
+          return steps.map(s => `${s.w}×${s.h}`).join(' → ') + ` (${count} step${count === 1 ? '' : 's'})`;
+        }
+        const head = steps.slice(0, 3).map(s => `${s.w}×${s.h}`).join(' → ');
+        const tail = steps.slice(-2).map(s => `${s.w}×${s.h}`).join(' → ');
+        return `${head} → … → ${tail} (${count} steps)`;
+      }
+
+      /* =========================================================================
+         5. DETAIL-PRESERVING MULTI-STEP SCALING ENGINE
+         ========================================================================= */
+
+      /**
+       * Fast luminance-preserving Unsharp Mask (separable 3x3 Gaussian [1,2,1]/4).
+       * Applied in-place on the scaled intermediate canvas before compositing.
+       */
+      function applyUnsharpMask(canvas, amountPercent, threshold) {
+        if (amountPercent <= 0) return;
+
+        const w = canvas.width;
+        const h = canvas.height;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        const imgData = ctx.getImageData(0, 0, w, h);
+        const data = imgData.data;
+        const len = w * h;
+
+        // Extract luminance channel (Rec. 601)
+        const lum = new Float32Array(len);
+        for (let i = 0, p = 0; i < len; i++, p += 4) {
+          lum[i] = 0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2];
+        }
+
+        // Horizontal 1D Gaussian pass: [1, 2, 1] / 4
+        const tmp = new Float32Array(len);
+        for (let y = 0; y < h; y++) {
+          const row = y * w;
+          for (let x = 0; x < w; x++) {
+            const xm = x > 0 ? x - 1 : 0;
+            const xp = x < w - 1 ? x + 1 : w - 1;
+            tmp[row + x] = (lum[row + xm] + 2 * lum[row + x] + lum[row + xp]) * 0.25;
+          }
+        }
+
+        // Vertical 1D Gaussian pass & unsharp application
+        const strength = (amountPercent / 100) * 1.6;
+        for (let y = 0; y < h; y++) {
+          const ym = (y > 0 ? y - 1 : 0) * w;
+          const yc = y * w;
+          const yp = (y < h - 1 ? y + 1 : h - 1) * w;
+          for (let x = 0; x < w; x++) {
+            const idx = yc + x;
+            const blurred = (tmp[ym + x] + 2 * tmp[idx] + tmp[yp + x]) * 0.25;
+            const diff = lum[idx] - blurred;
+            if (Math.abs(diff) >= threshold) {
+              const delta = diff * strength;
+              const p = idx * 4;
+              let r = data[p] + delta;
+              let g = data[p + 1] + delta;
+              let b = data[p + 2] + delta;
+              data[p] = r < 0 ? 0 : (r > 255 ? 255 : r);
+              data[p + 1] = g < 0 ? 0 : (g > 255 ? 255 : g);
+              data[p + 2] = b < 0 ? 0 : (b > 255 ? 255 : b);
+            }
+          }
+        }
+
+        ctx.putImageData(imgData, 0, 0);
+      }
+
+      /**
+       * Performs multi-step detail-preserving scaling on hidden intermediate canvases.
+       * Returns the final scaled canvas (caller is responsible for releasing it).
+       */
+      async function scaleImageMultiStep(img, targetW, targetH, onStepProgress) {
+        const steps = computeStepChain(
+          img.naturalWidth,
+          img.naturalHeight,
+          targetW,
+          targetH,
+          state.settings.stepFactor
+        );
+
+        let currentSource = img;
+        let prevCanvas = null;
+
+        for (let i = 1; i < steps.length; i++) {
+          const { w, h } = steps[i];
+          const stepCanvas = document.createElement('canvas');
+          stepCanvas.width = w;
+          stepCanvas.height = h;
+          const ctx = stepCanvas.getContext('2d');
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(currentSource, 0, 0, w, h);
+
+          // Immediately release previous intermediate canvas to protect RAM
+          if (prevCanvas) {
+            releaseCanvas(prevCanvas);
+          }
+
+          prevCanvas = stepCanvas;
+          currentSource = stepCanvas;
+
+          if (onStepProgress) {
+            onStepProgress(i, steps.length - 1, `${w}×${h}`);
+          }
+          // Yield periodically so UI stays responsive
+          if (i % 2 === 0) await nextFrame();
+        }
+
+        // If 1:1 (no intermediate steps needed), copy onto a canvas
+        if (!prevCanvas) {
+          prevCanvas = document.createElement('canvas');
+          prevCanvas.width = targetW;
+          prevCanvas.height = targetH;
+          const ctx = prevCanvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+        }
+
+        // Optional Detail Preservation Pass (Unsharp Mask)
+        if (state.settings.sharpen > 0) {
+          if (onStepProgress) onStepProgress(steps.length - 1, steps.length - 1, 'Sharpening...');
+          await nextFrame();
+          applyUnsharpMask(prevCanvas, state.settings.sharpen, state.settings.threshold);
+        }
+
+        return prevCanvas;
+      }
+
+      /**
+       * Composites the scaled image onto the exact 3520x4800 #808080 canvas
+       * and exports a lossless PNG Blob, releasing all canvases immediately.
+       */
+      async function renderFullPngBlob(item, onStepProgress) {
+        const geo = getGeometry();
+        const placement = computePlacement(item.width, item.height);
+
+        const scaledCanvas = await scaleImageMultiStep(
+          item.img,
+          placement.targetW,
+          placement.targetH,
+          onStepProgress
+        );
+
+        const finalCanvas = document.createElement('canvas');
+        finalCanvas.width = geo.canvasW;
+        finalCanvas.height = geo.canvasH;
+        const ctx = finalCanvas.getContext('2d');
+
+        // Fill solid #808080 grey background
+        ctx.fillStyle = geo.bgColor;
+        ctx.fillRect(0, 0, geo.canvasW, geo.canvasH);
+
+        // Draw scaled image at exact integer pixel coordinates
+        ctx.drawImage(scaledCanvas, placement.x, placement.y);
+
+        // Release intermediate scaled canvas immediately
+        releaseCanvas(scaledCanvas);
+
+        if (onStepProgress) onStepProgress(1, 1, 'Encoding lossless PNG...');
+        await nextFrame();
+
+        const blob = await new Promise((resolve, reject) => {
+          finalCanvas.toBlob(b => {
+            if (b) resolve(b);
+            else reject(new Error('PNG encoding failed'));
+          }, 'image/png');
+        });
+
+        // Release final 3520x4800 canvas immediately
+        releaseCanvas(finalCanvas);
+
+        return blob;
+      }
+
+      /* =========================================================================
+         6. PURE-JS ZERO-DEPENDENCY ZIP BUILDER (STORE METHOD 0 + IEEE 802.3 CRC32)
+         ========================================================================= */
+      const CRC32_TABLE = (() => {
+        const table = new Uint32Array(256);
+        for (let i = 0; i < 256; i++) {
+          let c = i;
+          for (let j = 0; j < 8; j++) {
+            c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+          }
+          table[i] = c >>> 0;
+        }
+        return table;
+      })();
+
+      function crc32(uint8) {
+        let crc = 0xFFFFFFFF;
+        for (let i = 0; i < uint8.length; i++) {
+          crc = CRC32_TABLE[(crc ^ uint8[i]) & 0xFF] ^ (crc >>> 8);
+        }
+        return (crc ^ 0xFFFFFFFF) >>> 0;
+      }
+
+      function getDosDateTime(date = new Date()) {
+        const dosTime =
+          ((date.getHours() & 0x1F) << 11) |
+          ((date.getMinutes() & 0x3F) << 5) |
+          ((date.getSeconds() >> 1) & 0x1F);
+        const dosDate =
+          (((Math.max(1980, date.getFullYear()) - 1980) & 0x7F) << 9) |
+          (((date.getMonth() + 1) & 0x0F) << 5) |
+          (date.getDate() & 0x1F);
+        return { dosTime, dosDate };
+      }
+
+      class StoreZipBuilder {
+        constructor() {
+          this.parts = [];
+          this.centralDir = [];
+          this.offset = 0;
+          this.usedNames = new Set();
+          this.encoder = new TextEncoder();
+        }
+
+        deduplicateName(name) {
+          if (!this.usedNames.has(name)) {
+            this.usedNames.add(name);
+            return name;
+          }
+          const dot = name.lastIndexOf('.');
+          const base = dot > 0 ? name.slice(0, dot) : name;
+          const ext = dot > 0 ? name.slice(dot) : '';
+          let n = 2;
+          while (this.usedNames.has(`${base} (${n})${ext}`)) n++;
+          const unique = `${base} (${n})${ext}`;
+          this.usedNames.add(unique);
+          return unique;
+        }
+
+        async addBlob(filename, blob) {
+          const safeName = this.deduplicateName(filename);
+          const nameBytes = this.encoder.encode(safeName);
+          const dataBytes = new Uint8Array(await blob.arrayBuffer());
+          const checksum = crc32(dataBytes);
+          const size = dataBytes.length;
+          const { dosTime, dosDate } = getDosDateTime();
+
+          // Local File Header (30 bytes + filename)
+          const lfh = new ArrayBuffer(30 + nameBytes.length);
+          const lv = new DataView(lfh);
+          lv.setUint32(0, 0x04034b50, true); // Local file header signature
+          lv.setUint16(4, 20, true);         // Version needed (2.0)
+          lv.setUint16(6, 0x0800, true);     // UTF-8 filename flag
+          lv.setUint16(8, 0, true);          // Compression method: 0 (STORE)
+          lv.setUint16(10, dosTime, true);
+          lv.setUint16(12, dosDate, true);
+          lv.setUint32(14, checksum, true);
+          lv.setUint32(18, size, true);      // Compressed size
+          lv.setUint32(22, size, true);      // Uncompressed size
+          lv.setUint16(26, nameBytes.length, true);
+          lv.setUint16(28, 0, true);         // Extra field length
+          new Uint8Array(lfh, 30).set(nameBytes);
+
+          const localOffset = this.offset;
+          this.parts.push(new Uint8Array(lfh), dataBytes);
+          this.offset += lfh.byteLength + size;
+
+          // Central Directory File Header (46 bytes + filename)
+          const cdh = new ArrayBuffer(46 + nameBytes.length);
+          const cv = new DataView(cdh);
+          cv.setUint32(0, 0x02014b50, true); // Central directory signature
+          cv.setUint16(4, 20, true);         // Version made by
+          cv.setUint16(6, 20, true);         // Version needed
+          cv.setUint16(8, 0x0800, true);     // UTF-8 flag
+          cv.setUint16(10, 0, true);         // STORE
+          cv.setUint16(12, dosTime, true);
+          cv.setUint16(14, dosDate, true);
+          cv.setUint32(16, checksum, true);
+          cv.setUint32(20, size, true);
+          cv.setUint32(24, size, true);
+          cv.setUint16(28, nameBytes.length, true);
+          cv.setUint16(30, 0, true);         // Extra field length
+          cv.setUint16(32, 0, true);         // File comment length
+          cv.setUint16(34, 0, true);         // Disk number start
+          cv.setUint16(36, 0, true);         // Internal file attributes
+          cv.setUint32(38, 0, true);         // External file attributes
+          cv.setUint32(42, localOffset, true);
+          new Uint8Array(cdh, 46).set(nameBytes);
+
+          this.centralDir.push(new Uint8Array(cdh));
+        }
+
+        buildBlob() {
+          const cdStart = this.offset;
+          let cdSize = 0;
+          for (const entry of this.centralDir) {
+            this.parts.push(entry);
+            cdSize += entry.byteLength;
+          }
+
+          // End of Central Directory Record (22 bytes)
+          const eocd = new ArrayBuffer(22);
+          const ev = new DataView(eocd);
+          ev.setUint32(0, 0x06054b50, true);
+          ev.setUint16(4, 0, true);
+          ev.setUint16(6, 0, true);
+          ev.setUint16(8, this.centralDir.length, true);
+          ev.setUint16(10, this.centralDir.length, true);
+          ev.setUint32(12, cdSize, true);
+          ev.setUint32(16, cdStart, true);
+          ev.setUint16(20, 0, true);
+          this.parts.push(new Uint8Array(eocd));
+
+          return new Blob(this.parts, { type: 'application/zip' });
+        }
+      }
+
+      /* =========================================================================
+         7. LIVE STUDIO PREVIEW & 1:1 DETAIL LOUPE
+         ========================================================================= */
+      function invalidateLoupeCache() {
+        if (state.loupeCache.canvas) {
+          releaseCanvas(state.loupeCache.canvas);
+          state.loupeCache.canvas = null;
+          state.loupeCache.key = null;
+        }
+      }
+
+      function getSelectedItem() {
+        return state.queue.find(item => item.id === state.selectedId) || null;
+      }
+
+      async function renderPreview() {
+        const geo = getGeometry();
+        const item = getSelectedItem();
+        const stageRect = els.previewStage.getBoundingClientRect();
+        const availW = Math.max(200, stageRect.width - 48);
+        const availH = Math.max(260, stageRect.height - 48);
+
+        const aspect = geo.canvasW / geo.canvasH;
+        let dispW = availW;
+        let dispH = dispW / aspect;
+        if (dispH > availH) {
+          dispH = availH;
+          dispW = dispH * aspect;
+        }
+
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const canvas = els.previewCanvas;
+        canvas.style.width = `${Math.round(dispW)}px`;
+        canvas.style.height = `${Math.round(dispH)}px`;
+        canvas.width = Math.round(dispW * dpr);
+        canvas.height = Math.round(dispH * dpr);
+
+        const ctx = canvas.getContext('2d');
+        ctx.scale(dpr, dpr);
+
+        // Background
+        ctx.fillStyle = geo.bgColor;
+        ctx.fillRect(0, 0, dispW, dispH);
+
+        els.emptyPreviewOverlay.style.display = item ? 'none' : 'flex';
+        els.previewStage.classList.toggle('loupe-active', Boolean(item && state.loupeMode));
+
+        if (!item) {
+          if (state.showGuides) {
+            drawAlignmentGuides(ctx, dispW, dispH, geo);
+          }
+          updateInspector(null);
+          return;
+        }
+
+        const placement = computePlacement(item.width, item.height);
+        updateInspector(item);
+
+        if (state.loupeMode) {
+          // 1:1 Pixel Detail Inspect Mode
+          els.previewModeLabel.textContent = '1:1 Detail Inspect (Drag to Pan)';
+          const cacheKey = `${item.id}_${placement.targetW}x${placement.targetH}_${state.settings.stepFactor}_${state.settings.sharpen}_${state.settings.threshold}`;
+          if (state.loupeCache.key !== cacheKey) {
+            invalidateLoupeCache();
+            state.loupeCache.canvas = await scaleImageMultiStep(item.img, placement.targetW, placement.targetH);
+            state.loupeCache.key = cacheKey;
+          }
+          const srcCanvas = state.loupeCache.canvas;
+          const centerX = state.loupePan.x * srcCanvas.width;
+          const centerY = state.loupePan.y * srcCanvas.height;
+          const drawX = Math.round(dispW / 2 - centerX);
+          const drawY = Math.round(dispH / 2 - centerY);
+
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(srcCanvas, drawX, drawY);
+
+          // Subtle 1:1 badge overlay
+          ctx.fillStyle = 'rgba(15, 17, 21, 0.78)';
+          ctx.fillRect(10, 10, 170, 24);
+          ctx.fillStyle = '#22d3ee';
+          ctx.font = '600 11px ui-monospace, monospace';
+          ctx.fillText(`100% PIXEL VIEW (${placement.targetW}×${placement.targetH})`, 16, 26);
+        } else {
+          // Fit Preview (3520:4800)
+          els.previewModeLabel.textContent = `Fit Preview (${geo.canvasW}:${geo.canvasH})`;
+          const scaleX = dispW / geo.canvasW;
+          const scaleY = dispH / geo.canvasH;
+
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(
+            item.img,
+            placement.x * scaleX,
+            placement.y * scaleY,
+            placement.targetW * scaleX,
+            placement.targetH * scaleY
+          );
+
+          if (state.showGuides) {
+            drawAlignmentGuides(ctx, dispW, dispH, geo);
+          }
+        }
+      }
+
+      function drawAlignmentGuides(ctx, dispW, dispH, geo) {
+        const scaleY = dispH / geo.canvasH;
+        const yTopPx = geo.yTop * scaleY;
+        const yBotPx = (geo.yBottom + 1) * scaleY; // bottom edge of bottomRow
+        const centerX = dispW / 2;
+
+        ctx.save();
+        ctx.lineWidth = 1;
+        ctx.setLineDash([5, 4]);
+
+        // Top Row Guide (Cyan)
+        ctx.strokeStyle = 'rgba(34, 211, 238, 0.9)';
+        ctx.beginPath();
+        ctx.moveTo(0, yTopPx);
+        ctx.lineTo(dispW, yTopPx);
+        ctx.stroke();
+
+        // Bottom Row Guide (Amber)
+        ctx.strokeStyle = 'rgba(245, 158, 11, 0.9)';
+        ctx.beginPath();
+        ctx.moveTo(0, yBotPx);
+        ctx.lineTo(dispW, yBotPx);
+        ctx.stroke();
+
+        // Vertical Center Axis (Subtle Cyan)
+        ctx.strokeStyle = 'rgba(34, 211, 238, 0.45)';
+        ctx.beginPath();
+        ctx.moveTo(centerX, 0);
+        ctx.lineTo(centerX, dispH);
+        ctx.stroke();
+
+        ctx.setLineDash([]);
+        ctx.font = '600 10px ui-monospace, monospace';
+
+        // Top Label
+        const topLabel = `ROW ${geo.topRow} (y=${geo.yTop})`;
+        ctx.fillStyle = 'rgba(15, 17, 21, 0.8)';
+        ctx.fillRect(6, Math.max(4, yTopPx - 18), 116, 15);
+        ctx.fillStyle = '#22d3ee';
+        ctx.fillText(topLabel, 10, Math.max(15, yTopPx - 7));
+
+        // Bottom Label
+        const botLabel = `ROW ${geo.bottomRow} (y=${geo.yBottom})`;
+        ctx.fillStyle = 'rgba(15, 17, 21, 0.8)';
+        ctx.fillRect(6, Math.min(dispH - 19, yBotPx + 3), 124, 15);
+        ctx.fillStyle = '#f59e0b';
+        ctx.fillText(botLabel, 10, Math.min(dispH - 8, yBotPx + 14));
+
+        // Center Axis Label
+        const cxLabel = `x=${Math.round(geo.canvasW / 2)}`;
+        ctx.fillStyle = 'rgba(15, 17, 21, 0.75)';
+        ctx.fillRect(centerX + 4, 6, 48, 15);
+        ctx.fillStyle = '#22d3ee';
+        ctx.fillText(cxLabel, centerX + 8, 17);
+
+        ctx.restore();
+      }
+
+      function updateInspector(item) {
+        const geo = getGeometry();
+        if (!item) {
+          els.inspectorSummary.textContent = 'No image selected';
+          els.inspectorPlacement.textContent = `y = ${geo.yTop}..${geo.yBottom} (${geo.targetHeight}px) | center x = ${Math.round(geo.canvasW / 2)}`;
+          els.stepChainBox.textContent = 'Step Chain: Waiting for image...';
+          return;
+        }
+
+        const p = computePlacement(item.width, item.height);
+        const steps = computeStepChain(item.width, item.height, p.targetW, p.targetH, state.settings.stepFactor);
+        const clipNote = p.clippedHorizontally ? ' [CLIPPED H]' : '';
+        els.inspectorSummary.innerHTML = `<strong>${escapeHtml(item.file.name)}</strong> (${item.width}×${item.height} → ${p.targetW}×${p.targetH})${clipNote}`;
+        els.inspectorPlacement.textContent = `x=${p.x}, y=${p.y} | height=${p.targetH}px`;
+        els.stepChainBox.textContent = `Step Chain: ${formatStepChain(steps)}`;
+      }
+
+      function escapeHtml(str) {
+        return str.replace(/[&<>"']/g, m => ({
+          '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        }[m]));
+      }
+
+      /* =========================================================================
+         8. QUEUE MANAGEMENT & UI SYNC
+         ========================================================================= */
+      async function addFiles(fileList) {
+        const files = Array.from(fileList).filter(f => f.type.startsWith('image/'));
+        if (files.length === 0) {
+          showToast('No supported image files found.');
+          return;
+        }
+
+        let added = 0;
+        for (const file of files) {
+          try {
+            const url = URL.createObjectURL(file);
+            const img = await new Promise((resolve, reject) => {
+              const i = new Image();
+              i.onload = () => resolve(i);
+              i.onerror = () => reject(new Error('Failed to decode image'));
+              i.src = url;
+            });
+
+            const item = {
+              id: nextItemId++,
+              file,
+              url,
+              img,
+              width: img.naturalWidth,
+              height: img.naturalHeight,
+              status: 'ready' // ready | working | done | error
+            };
+            state.queue.push(item);
+            if (!state.selectedId) {
+              state.selectedId = item.id;
+            }
+            added++;
+          } catch (err) {
+            console.error(err);
+            showToast(`Skipped unreadable file: ${file.name}`);
+          }
+        }
+
+        if (added > 0) {
+          renderQueue();
+          renderPreview();
+          showToast(`Added ${added} image${added === 1 ? '' : 's'} to queue.`);
+        }
+      }
+
+      function removeItem(id) {
+        const idx = state.queue.findIndex(i => i.id === id);
+        if (idx === -1) return;
+        const [removed] = state.queue.splice(idx, 1);
+        URL.revokeObjectURL(removed.url);
+
+        if (state.selectedId === id) {
+          state.selectedId = state.queue[idx]?.id || state.queue[idx - 1]?.id || null;
+          invalidateLoupeCache();
+        }
+        renderQueue();
+        renderPreview();
+      }
+
+      function clearQueue() {
+        for (const item of state.queue) {
+          URL.revokeObjectURL(item.url);
+        }
+        state.queue = [];
+        state.selectedId = null;
+        invalidateLoupeCache();
+        renderQueue();
+        renderPreview();
+      }
+
+      function renderQueue() {
+        const count = state.queue.length;
+        els.queueCount.textContent = count;
+        const doneCount = state.queue.filter(i => i.status === 'done').length;
+        els.queueStats.textContent = doneCount > 0 ? `${doneCount}/${count} done` : `${count} ready`;
+
+        const disabled = count === 0 || state.isBatchRunning;
+        els.btnClearQueue.disabled = disabled;
+        els.btnBatchZip.disabled = disabled;
+        els.btnDownloadSelected.disabled = !getSelectedItem() || state.isBatchRunning;
+
+        if (count === 0) {
+          els.queueList.innerHTML = '<div class="queue-empty">Queue is empty. Add images above to begin.</div>';
+          return;
+        }
+
+        els.queueList.innerHTML = '';
+        for (const item of state.queue) {
+          const p = computePlacement(item.width, item.height);
+          const el = document.createElement('div');
+          el.className = `queue-item${item.id === state.selectedId ? ' selected' : ''}`;
+          el.addEventListener('click', () => {
+            if (state.selectedId !== item.id) {
+              state.selectedId = item.id;
+              state.loupePan = { x: 0.5, y: 0.5 };
+              invalidateLoupeCache();
+              renderQueue();
+              renderPreview();
+            }
+          });
+
+          const statusClass = `badge-${item.status}`;
+          const clipBadge = p.clippedHorizontally
+            ? '<span class="badge badge-clip" title="Scaled width exceeds canvas width; horizontally centered and clipped">Clipped H</span>'
+            : '';
+
+          el.innerHTML = `
+            <img class="queue-thumb" src="${item.url}" alt="" />
+            <div class="queue-meta">
+              <div class="queue-name" title="${escapeHtml(item.file.name)}">${escapeHtml(item.file.name)}</div>
+              <div class="queue-dims">${item.width}×${item.height} → ${p.targetW}×${p.targetH}</div>
+              <div class="badge-row">
+                <span class="badge ${statusClass}">${item.status}</span>
+                ${clipBadge}
+              </div>
+            </div>
+            <div class="queue-actions">
+              <button class="icon-btn dl-btn" type="button" title="Download 3520×4800 PNG">⬇</button>
+              <button class="icon-btn danger rm-btn" type="button" title="Remove">✕</button>
+            </div>
+          `;
+
+          el.querySelector('.dl-btn').addEventListener('click', async e => {
+            e.stopPropagation();
+            if (state.isBatchRunning) return;
+            await processSingleDownload(item);
+          });
+
+          el.querySelector('.rm-btn').addEventListener('click', e => {
+            e.stopPropagation();
+            if (state.isBatchRunning) return;
+            removeItem(item.id);
+          });
+
+          els.queueList.appendChild(el);
+        }
+      }
+
+      /* =========================================================================
+         9. SINGLE & BATCH EXPORT WORKFLOWS
+         ========================================================================= */
+      async function processSingleDownload(item) {
+        if (!item) return;
+        const geo = getGeometry();
+        state.isBatchRunning = true;
+        item.status = 'working';
+        renderQueue();
+        els.progressBox.classList.add('visible');
+        els.btnCancelBatch.style.display = 'none';
+        const start = performance.now();
+
+        try {
+          els.progressCount.textContent = '1 / 1';
+          els.progressFill.style.width = '15%';
+          const blob = await renderFullPngBlob(item, (step, total, label) => {
+            const pct = Math.min(95, Math.round((step / Math.max(1, total)) * 85) + 10);
+            els.progressFill.style.width = `${pct}%`;
+            els.progressStatus.textContent = `${item.file.name} — ${label}`;
+            els.progressTime.textContent = `${((performance.now() - start) / 1000).toFixed(1)}s`;
+          });
+
+          const outName = `${getBaseName(item.file.name)}_${geo.canvasW}x${geo.canvasH}.png`;
+          triggerDownload(blob, outName);
+          item.status = 'done';
+          els.progressFill.style.width = '100%';
+          showToast(`Downloaded ${outName}`);
+        } catch (err) {
+          console.error(err);
+          item.status = 'error';
+          showToast(`Error processing ${item.file.name}`);
+        } finally {
+          state.isBatchRunning = false;
+          els.btnCancelBatch.style.display = 'block';
+          setTimeout(() => els.progressBox.classList.remove('visible'), 1200);
+          renderQueue();
+        }
+      }
+
+      async function processBatchZip() {
+        if (state.queue.length === 0 || state.isBatchRunning) return;
+
+        const geo = getGeometry();
+        state.isBatchRunning = true;
+        state.cancelRequested = false;
+        renderQueue();
+
+        els.progressBox.classList.add('visible');
+        els.btnCancelBatch.style.display = 'block';
+        const start = performance.now();
+        const zip = new StoreZipBuilder();
+        const total = state.queue.length;
+        let completed = 0;
+
+        try {
+          for (let i = 0; i < total; i++) {
+            if (state.cancelRequested) {
+              showToast('Batch cancelled.');
+              break;
+            }
+
+            const item = state.queue[i];
+            item.status = 'working';
+            renderQueue();
+
+            els.progressCount.textContent = `${i + 1} / ${total}`;
+            const blob = await renderFullPngBlob(item, (step, stepTotal, label) => {
+              const overall = ((i + (step / Math.max(1, stepTotal))) / total) * 100;
+              els.progressFill.style.width = `${Math.min(99, Math.round(overall))}%`;
+              els.progressStatus.textContent = `[${i + 1}/${total}] ${item.file.name} — ${label}`;
+              els.progressTime.textContent = `${((performance.now() - start) / 1000).toFixed(1)}s`;
+            });
+
+            if (state.cancelRequested) {
+              item.status = 'ready';
+              showToast('Batch cancelled.');
+              break;
+            }
+
+            const outName = `${getBaseName(item.file.name)}_${geo.canvasW}x${geo.canvasH}.png`;
+            await zip.addBlob(outName, blob);
+            item.status = 'done';
+            completed++;
+            renderQueue();
+            await nextFrame();
+          }
+
+          if (!state.cancelRequested && completed > 0) {
+            els.progressStatus.textContent = 'Finalizing lossless .ZIP archive...';
+            els.progressFill.style.width = '100%';
+            await nextFrame();
+
+            const zipBlob = zip.buildBlob();
+            const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+            const zipName = `canvas_pad_${geo.canvasW}x${geo.canvasH}_${stamp}.zip`;
+            triggerDownload(zipBlob, zipName);
+            showToast(`Exported ${completed} PNG${completed === 1 ? '' : 's'} to ${zipName}`);
+          }
+        } catch (err) {
+          console.error(err);
+          showToast('Batch export encountered an error.');
+        } finally {
+          state.isBatchRunning = false;
+          state.cancelRequested = false;
+          setTimeout(() => els.progressBox.classList.remove('visible'), 1500);
+          renderQueue();
+        }
+      }
+
+      /* =========================================================================
+         10. CALIBRATION & SETTINGS SYNC
+         ========================================================================= */
+      function syncSpecUI() {
+        const geo = getGeometry();
+        els.pillCanvas.textContent = `${geo.canvasW}×${geo.canvasH}`;
+        els.pillRows.textContent = `${geo.topRow}–${geo.bottomRow} (${geo.targetHeight}px)`;
+        els.pillBg.textContent = geo.bgColor.toUpperCase();
+        els.pillSwatch.style.background = geo.bgColor;
+
+        els.calMathReadout.innerHTML =
+          `Canvas: <strong>${geo.canvasW} × ${geo.canvasH}</strong> | BG: <strong>${geo.bgColor}</strong><br>` +
+          `Top Row ${geo.topRow} → <strong>y = ${geo.yTop}</strong> | Bottom Row ${geo.bottomRow} → <strong>y = ${geo.yBottom}</strong><br>` +
+          `Inclusive Target Height: <strong>${geo.bottomRow} - ${geo.topRow} + 1 = ${geo.targetHeight} px</strong>`;
+
+        invalidateLoupeCache();
+        renderQueue();
+        renderPreview();
+      }
+
+      /* =========================================================================
+         11. EVENT LISTENERS
+         ========================================================================= */
+      // Dropzone & File Picker
+      els.dropzone.addEventListener('click', () => els.fileInput.click());
+      els.dropzone.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          els.fileInput.click();
+        }
+      });
+      els.fileInput.addEventListener('change', e => {
+        if (e.target.files.length) addFiles(e.target.files);
+        e.target.value = '';
+      });
+
+      ['dragenter', 'dragover'].forEach(evt => {
+        els.dropzone.addEventListener(evt, e => {
+          e.preventDefault();
+          els.dropzone.classList.add('drag-over');
+        });
+      });
+      ['dragleave', 'drop'].forEach(evt => {
+        els.dropzone.addEventListener(evt, e => {
+          e.preventDefault();
+          els.dropzone.classList.remove('drag-over');
+        });
+      });
+      els.dropzone.addEventListener('drop', e => {
+        if (e.dataTransfer?.files?.length) addFiles(e.dataTransfer.files);
+      });
+
+      // Queue & Export Buttons
+      els.btnClearQueue.addEventListener('click', clearQueue);
+      els.btnBatchZip.addEventListener('click', processBatchZip);
+      els.btnDownloadSelected.addEventListener('click', () => processSingleDownload(getSelectedItem()));
+      els.btnCancelBatch.addEventListener('click', () => {
+        state.cancelRequested = true;
+        els.progressStatus.textContent = 'Cancelling after current step...';
+      });
+
+      // Preview Toolbar
+      els.btnToggleGuides.addEventListener('click', () => {
+        state.showGuides = !state.showGuides;
+        els.btnToggleGuides.classList.toggle('active', state.showGuides);
+        renderPreview();
+      });
+
+      els.btnToggleLoupe.addEventListener('click', () => {
+        state.loupeMode = !state.loupeMode;
+        els.btnToggleLoupe.classList.toggle('active', state.loupeMode);
+        renderPreview();
+      });
+
+      // 1:1 Loupe Drag-to-Pan (Mouse & Touch)
+      function startLoupeDrag(clientX, clientY) {
+        if (!state.loupeMode || !getSelectedItem()) return;
+        state.isDraggingLoupe = true;
+        state.dragStart = {
+          x: clientX,
+          y: clientY,
+          panX: state.loupePan.x,
+          panY: state.loupePan.y
+        };
+      }
+
+      function moveLoupeDrag(clientX, clientY) {
+        if (!state.isDraggingLoupe || !state.loupeCache.canvas) return;
+        const dx = clientX - state.dragStart.x;
+        const dy = clientY - state.dragStart.y;
+        const cw = state.loupeCache.canvas.width;
+        const ch = state.loupeCache.canvas.height;
+        state.loupePan.x = Math.max(0, Math.min(1, state.dragStart.panX - dx / cw));
+        state.loupePan.y = Math.max(0, Math.min(1, state.dragStart.panY - dy / ch));
+        renderPreview();
+      }
+
+      function endLoupeDrag() {
+        state.isDraggingLoupe = false;
+      }
+
+      els.canvasFrame.addEventListener('mousedown', e => startLoupeDrag(e.clientX, e.clientY));
+      window.addEventListener('mousemove', e => moveLoupeDrag(e.clientX, e.clientY));
+      window.addEventListener('mouseup', endLoupeDrag);
+
+      els.canvasFrame.addEventListener('touchstart', e => {
+        if (e.touches.length === 1) startLoupeDrag(e.touches[0].clientX, e.touches[0].clientY);
+      }, { passive: true });
+      window.addEventListener('touchmove', e => {
+        if (state.isDraggingLoupe && e.touches.length === 1) {
+          moveLoupeDrag(e.touches[0].clientX, e.touches[0].clientY);
+        }
+      }, { passive: true });
+      window.addEventListener('touchend', endLoupeDrag);
+
+      // Engine Sliders
+      els.sliderStepFactor.addEventListener('input', e => {
+        const val = parseFloat(e.target.value);
+        state.settings.stepFactor = val;
+        const pct = Math.round((val - 1) * 100);
+        els.valStepFactor.textContent = `${val.toFixed(2)}× (+${pct}%/step)`;
+        invalidateLoupeCache();
+        renderPreview();
+      });
+
+      els.sliderSharpen.addEventListener('input', e => {
+        state.settings.sharpen = parseInt(e.target.value, 10);
+        els.valSharpen.textContent = `${state.settings.sharpen}%`;
+        invalidateLoupeCache();
+        renderPreview();
+      });
+
+      els.sliderThreshold.addEventListener('input', e => {
+        state.settings.threshold = parseInt(e.target.value, 10);
+        els.valThreshold.textContent = `${state.settings.threshold}`;
+        invalidateLoupeCache();
+        renderPreview();
+      });
+
+      // Advanced Calibration Inputs
+      function handleCalChange() {
+        state.spec.canvasW = Math.max(100, parseInt(els.calCanvasW.value, 10) || 3520);
+        state.spec.canvasH = Math.max(100, parseInt(els.calCanvasH.value, 10) || 4800);
+        state.spec.topRow = Math.max(0, parseInt(els.calTopRow.value, 10) || 0);
+        state.spec.bottomRow = Math.max(state.spec.topRow, parseInt(els.calBottomRow.value, 10) || state.spec.topRow);
+        state.spec.oneBased = els.calIndexing.value === '1';
+        const hex = els.calBgColor.value.trim();
+        if (/^#[0-9a-fA-F]{6}$/.test(hex)) {
+          state.spec.bgColor = hex;
+        }
+        syncSpecUI();
+      }
+
+      [els.calCanvasW, els.calCanvasH, els.calTopRow, els.calBottomRow, els.calIndexing, els.calBgColor]
+        .forEach(input => input.addEventListener('change', handleCalChange));
+
+      els.btnResetSpec.addEventListener('click', () => {
+        state.spec = { ...DEFAULT_SPEC };
+        els.calCanvasW.value = DEFAULT_SPEC.canvasW;
+        els.calCanvasH.value = DEFAULT_SPEC.canvasH;
+        els.calTopRow.value = DEFAULT_SPEC.topRow;
+        els.calBottomRow.value = DEFAULT_SPEC.bottomRow;
+        els.calIndexing.value = '1';
+        els.calBgColor.value = DEFAULT_SPEC.bgColor;
+        syncSpecUI();
+        showToast('Calibration reset to 3520×4800 spec.');
+      });
+
+      // Responsive Resize
+      let resizeTimer = null;
+      window.addEventListener('resize', () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(renderPreview, 60);
+      });
+
+      // Initial Boot
+      syncSpecUI();
+    })();
+  </script>
+</body>
+</html>
