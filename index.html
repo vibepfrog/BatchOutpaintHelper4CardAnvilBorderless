@@ -255,6 +255,30 @@
       color: #cffafe;
     }
 
+    .btn-violet {
+      background: linear-gradient(180deg, rgba(139, 92, 246, 0.24) 0%, rgba(124, 58, 237, 0.14) 100%);
+      border-color: rgba(167, 139, 250, 0.45);
+      color: #ddd6fe;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+    .btn-violet:hover:not(:disabled) {
+      background: linear-gradient(180deg, rgba(139, 92, 246, 0.36) 0%, rgba(124, 58, 237, 0.22) 100%);
+      border-color: #a78bfa;
+      color: #f5f3ff;
+    }
+
+    .btn-emerald {
+      background: linear-gradient(180deg, rgba(16, 185, 129, 0.24) 0%, rgba(5, 150, 105, 0.14) 100%);
+      border-color: rgba(52, 211, 153, 0.45);
+      color: #a7f3d0;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+    .btn-emerald:hover:not(:disabled) {
+      background: linear-gradient(180deg, rgba(16, 185, 129, 0.36) 0%, rgba(5, 150, 105, 0.22) 100%);
+      border-color: #34d399;
+      color: #ecfdf5;
+    }
+
     .btn-danger-ghost {
       background: linear-gradient(180deg, rgba(239, 68, 68, 0.16) 0%, rgba(239, 68, 68, 0.09) 100%);
       border-color: rgba(239, 68, 68, 0.38);
@@ -642,6 +666,45 @@
       flex-direction: column;
       align-items: center;
       gap: 5px;
+    }
+    #tab-merger .tm-mask-card {
+      padding: 0;
+      overflow: hidden;
+    }
+    #tab-merger .tm-mask-toggle {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 14px;
+      background: transparent;
+      border: none;
+      color: var(--text-primary);
+      cursor: pointer;
+      text-align: left;
+      transition: background 0.15s ease;
+    }
+    #tab-merger .tm-mask-toggle:hover {
+      background: rgba(255, 255, 255, 0.03);
+    }
+    #tab-merger .tm-mask-chevron {
+      width: 17px;
+      height: 17px;
+      color: var(--text-secondary);
+      transition: transform 0.2s ease;
+      flex-shrink: 0;
+    }
+    #tab-merger .tm-mask-toggle[aria-expanded="true"] .tm-mask-chevron {
+      transform: rotate(180deg);
+    }
+    #tab-merger .tm-mask-body {
+      display: none;
+      padding: 12px 14px 14px;
+      border-top: 1px solid var(--border);
+    }
+    #tab-merger .tm-mask-body.open {
+      display: block;
     }
     #tab-merger #miniEdgeCanvas {
       width: 142px; height: 64px;
@@ -1319,7 +1382,9 @@
             <strong style="font-size:14.5px;">TurboMerger Batch Engine</strong>
             <span class="pill">Protected Box: <strong id="tmBoxReadout">X 391..3127 &middot; Y 665..2646</strong></span>
           </div>
-          <div style="display:flex;align-items:center;gap:9px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <button type="button" id="copyHandshakeBtn" class="btn btn-violet btn-sm" title="Copy Gemini system handshake prompt to clipboard">&#129309; Handshake Prompt</button>
+            <button type="button" id="copyOutpaintBtn" class="btn btn-emerald btn-sm" title="Copy Gemini per-image outpaint prompt to clipboard">&#127912; Outpaint Prompt</button>
             <button type="button" id="loadDemoBtn" class="btn btn-cyan btn-sm">&#9889; Load Demo Batch</button>
             <div class="tm-fmt-switch" role="group" aria-label="Export format">
               <button type="button" id="fmtPsdBtn" class="tm-fmt-btn active">.PSD</button>
@@ -1337,50 +1402,58 @@
         </div>
       </div>
 
-      <!-- Zigzag Mask Settings -->
-      <div class="tm-card">
-        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-          <div style="font-size:12.5px;font-weight:700;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <span>Erratic Zigzag Feather Mask</span>
-            <span style="font-size:11.5px;font-weight:400;color:var(--text-secondary);">Resolution-agnostic (% of Original) &middot; Unmasked only on box-touching Top/Bottom edges inside Protected Box</span>
+      <!-- Collapsible Zigzag Mask Settings (Collapsed by Default) -->
+      <div class="tm-card tm-mask-card">
+        <button type="button" id="tmMaskToggle" class="tm-mask-toggle" aria-expanded="false" aria-controls="tmMaskBody">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <span style="font-size:12.5px;font-weight:700;">Erratic Zigzag Feather Mask</span>
+            <span class="pill" id="tmMaskSummaryPill">Inset 0.25% &middot; Feather 0.25% &middot; Depth 2.20%</span>
           </div>
-          <div style="display:flex;gap:7px;">
-            <button type="button" id="rerollAllSeedsBtn" class="btn btn-secondary btn-sm">&#127922; Reroll All Seeds</button>
-            <button type="button" id="resetMaskDefaultsBtn" class="btn btn-secondary btn-sm">Reset Defaults</button>
+          <svg class="tm-mask-chevron" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+            <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
+          </svg>
+        </button>
+        <div id="tmMaskBody" class="tm-mask-body">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+            <span style="font-size:11.5px;color:var(--text-secondary);">Resolution-agnostic (% of Original) &middot; Unmasked only on box-touching Top/Bottom edges inside Protected Box</span>
+            <div style="display:flex;gap:7px;">
+              <button type="button" id="rerollAllSeedsBtn" class="btn btn-secondary btn-sm">&#127922; Reroll All Seeds</button>
+              <button type="button" id="resetMaskDefaultsBtn" class="btn btn-secondary btn-sm">Reset Defaults</button>
+            </div>
           </div>
-        </div>
-        <div class="tm-settings-grid">
-          <div class="tm-slider-box">
-            <div class="tm-slider-top"><span>Edge Inset (% W)</span><strong id="valInsetPct">0.25%</strong></div>
-            <input type="range" id="slInsetPct" min="0" max="4" step="0.05" value="0.25" />
-          </div>
-          <div class="tm-slider-box">
-            <div class="tm-slider-top"><span>Feather (% W)</span><strong id="valFeatherPct">0.25%</strong></div>
-            <input type="range" id="slFeatherPct" min="0" max="3" step="0.05" value="0.25" />
-          </div>
-          <div class="tm-slider-box">
-            <div class="tm-slider-top"><span>Zigzag Depth (% W)</span><strong id="valDepthPct">2.20%</strong></div>
-            <input type="range" id="slDepthPct" min="0.2" max="6" step="0.1" value="2.20" />
-          </div>
-          <div class="tm-slider-box">
-            <div class="tm-slider-top"><span>Min Tooth (% H)</span><strong id="valMinToothPct">1.2%</strong></div>
-            <input type="range" id="slMinToothPct" min="0.4" max="5" step="0.1" value="1.2" />
-          </div>
-          <div class="tm-slider-box">
-            <div class="tm-slider-top"><span>Max Tooth (% H)</span><strong id="valMaxToothPct">5.8%</strong></div>
-            <input type="range" id="slMaxToothPct" min="1.5" max="12" step="0.1" value="5.8" />
-          </div>
-          <div class="tm-slider-box">
-            <div class="tm-slider-top"><span>Erratic Jitter</span><strong id="valJitter">80%</strong></div>
-            <input type="range" id="slJitter" min="0" max="100" step="5" value="80" />
-          </div>
-          <div class="tm-slider-box">
-            <div class="tm-slider-top"><span>#808080 Tol</span><strong id="valGuideTol">8</strong></div>
-            <input type="range" id="slGuideTol" min="1" max="32" step="1" value="8" />
-          </div>
-          <div class="tm-mini-preview">
-            <canvas id="miniEdgeCanvas" width="140" height="64"></canvas>
-            <span style="font-family:var(--font-mono);font-size:10px;color:var(--text-muted);">Live Edge Profile</span>
+          <div class="tm-settings-grid">
+            <div class="tm-slider-box">
+              <div class="tm-slider-top"><span>Edge Inset (% W)</span><strong id="valInsetPct">0.25%</strong></div>
+              <input type="range" id="slInsetPct" min="0" max="4" step="0.05" value="0.25" />
+            </div>
+            <div class="tm-slider-box">
+              <div class="tm-slider-top"><span>Feather (% W)</span><strong id="valFeatherPct">0.25%</strong></div>
+              <input type="range" id="slFeatherPct" min="0" max="3" step="0.05" value="0.25" />
+            </div>
+            <div class="tm-slider-box">
+              <div class="tm-slider-top"><span>Zigzag Depth (% W)</span><strong id="valDepthPct">2.20%</strong></div>
+              <input type="range" id="slDepthPct" min="0.2" max="6" step="0.1" value="2.20" />
+            </div>
+            <div class="tm-slider-box">
+              <div class="tm-slider-top"><span>Min Tooth (% H)</span><strong id="valMinToothPct">1.2%</strong></div>
+              <input type="range" id="slMinToothPct" min="0.4" max="5" step="0.1" value="1.2" />
+            </div>
+            <div class="tm-slider-box">
+              <div class="tm-slider-top"><span>Max Tooth (% H)</span><strong id="valMaxToothPct">5.8%</strong></div>
+              <input type="range" id="slMaxToothPct" min="1.5" max="12" step="0.1" value="5.8" />
+            </div>
+            <div class="tm-slider-box">
+              <div class="tm-slider-top"><span>Erratic Jitter</span><strong id="valJitter">80%</strong></div>
+              <input type="range" id="slJitter" min="0" max="100" step="5" value="80" />
+            </div>
+            <div class="tm-slider-box">
+              <div class="tm-slider-top"><span>#808080 Tol</span><strong id="valGuideTol">8</strong></div>
+              <input type="range" id="slGuideTol" min="1" max="32" step="1" value="8" />
+            </div>
+            <div class="tm-mini-preview">
+              <canvas id="miniEdgeCanvas" width="140" height="64"></canvas>
+              <span style="font-family:var(--font-mono);font-size:10px;color:var(--text-muted);">Live Edge Profile</span>
+            </div>
           </div>
         </div>
       </div>
@@ -2272,6 +2345,8 @@
         };
 
         const els = {
+          copyHandshakeBtn: document.getElementById('copyHandshakeBtn'),
+          copyOutpaintBtn: document.getElementById('copyOutpaintBtn'),
           loadDemoBtn: document.getElementById('loadDemoBtn'),
           fmtPsdBtn: document.getElementById('fmtPsdBtn'),
           fmtPngBtn: document.getElementById('fmtPngBtn'),
@@ -2280,6 +2355,9 @@
           progText: document.getElementById('tmProgressText'),
           progPct: document.getElementById('tmProgressPct'),
           progFill: document.getElementById('tmProgressFill'),
+          maskToggle: document.getElementById('tmMaskToggle'),
+          maskBody: document.getElementById('tmMaskBody'),
+          maskSummaryPill: document.getElementById('tmMaskSummaryPill'),
           rerollAllBtn: document.getElementById('rerollAllSeedsBtn'),
           resetMaskBtn: document.getElementById('resetMaskDefaultsBtn'),
           slInset: document.getElementById('slInsetPct'), valInset: document.getElementById('valInsetPct'),
@@ -3801,6 +3879,88 @@
         };
 
         // ---- 13. UI Wiring ----
+        const HANDSHAKE_PROMPT = `System Role: High-Fidelity Neutral Photo Extender.
+
+Objective: Seamlessly fill the #808080 Grey Zone by logically continuing existing textures and geometry, without adding significant new subjects.
+
+
+The Master Rules:
+
+1. Sacred Core Firewall: The central original image pixels are PERMANENTLY LOCKED. Do not alter colors, lighting, or content inside.
+
+2. The #808080 Work Zone: The grey border is the only area for new generation.
+
+3. Contextual Edge Analysis: Analyze the pixels immediately along the boundary of the Sacred Core. Your job is to mathematically extend the trajectories of existing lines, shapes, and textures into the Work Zone.
+
+4. Neutral Continuation Directive: The extension must be "quiet" and environmental.
+
+   - ALLOWED: Completing objects cut off by the frame (e.g., finishing a pipe downwards, extending a wall sideways).
+
+5. Anti-Mirror/Anti-Tile: Do not mirror or repeat the core image.
+
+6. 11:15 Vertical Ratio: Output in Portrait orientation 11:15 aspect ratio.
+
+
+Confirmation: Respond only with: "Universal Neutral Extension Mode Locked. Ready for any input."`;
+
+        const OUTPAINT_PROMPT = `NEW PROJECT: Apply Universal Neutral Rules to this image.
+
+Strict Directives:
+
+  - ANALYZE EDGES: Look at where the original image meets the grey border.
+  - LOGICAL EXTEND: Continue the existing atmosphere naturally into the empty
+    space.
+  - PROTECT CORE COLORS: Keep the center pristine.
+  - HIGH FIDELITY: Seamless, high-resolution output.
+  - Maintain the brightness, colour scheme and art style present in the core image.
+- Continue the existing scenery trajectory towards the camera lens (OUR POV), make sure the final image is perspective correct.`;
+
+        async function copyPromptToClipboard(text, btn, label) {
+          let copied = false;
+          try {
+            if (navigator.clipboard && window.isSecureContext) {
+              await navigator.clipboard.writeText(text);
+              copied = true;
+            }
+          } catch (_) {
+            copied = false;
+          }
+          if (!copied) {
+            try {
+              const ta = document.createElement('textarea');
+              ta.value = text;
+              ta.setAttribute('readonly', '');
+              ta.style.position = 'fixed';
+              ta.style.left = '-9999px';
+              ta.style.top = '0';
+              document.body.appendChild(ta);
+              ta.select();
+              copied = document.execCommand('copy');
+              ta.remove();
+            } catch (_) {
+              copied = false;
+            }
+          }
+          if (copied) {
+            showToast(`${label} copied to clipboard!`);
+            const origHtml = btn.innerHTML;
+            btn.innerHTML = '&#10003; Copied!';
+            setTimeout(() => { btn.innerHTML = origHtml; }, 1400);
+          } else {
+            showToast(`Could not access clipboard for ${label}.`, 'error');
+          }
+        }
+
+        els.copyHandshakeBtn.onclick = () => copyPromptToClipboard(HANDSHAKE_PROMPT, els.copyHandshakeBtn, 'Handshake Prompt');
+        els.copyOutpaintBtn.onclick = () => copyPromptToClipboard(OUTPAINT_PROMPT, els.copyOutpaintBtn, 'Outpaint Prompt');
+
+        els.maskToggle.onclick = () => {
+          const isOpen = els.maskToggle.getAttribute('aria-expanded') === 'true';
+          els.maskToggle.setAttribute('aria-expanded', String(!isOpen));
+          els.maskBody.classList.toggle('open', !isOpen);
+          if (!isOpen) renderMiniEdge();
+        };
+
         function syncMaskUI() {
           const c = state.config;
           els.valInset.textContent = `${c.insetPct.toFixed(2)}%`;
@@ -3810,6 +3970,7 @@
           els.valMaxT.textContent = `${c.maxToothPct.toFixed(1)}%`;
           els.valJitter.textContent = `${c.jitter}%`;
           els.valTol.textContent = `${c.guideTol}`;
+          els.maskSummaryPill.textContent = `Inset ${c.insetPct.toFixed(2)}% · Feather ${c.featherPct.toFixed(2)}% · Depth ${c.depthPct.toFixed(2)}%`;
           renderMiniEdge();
           scheduleRefreshRowPreviews();
           if (state.inspector.rowId !== null) rebuildInspectorComposite();
